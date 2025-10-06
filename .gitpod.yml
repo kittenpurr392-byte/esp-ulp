@@ -1,4 +1,2 @@
-image: espressif/idf:release-v5.3
-
 tasks:
   - init: echo "Workspace started"
