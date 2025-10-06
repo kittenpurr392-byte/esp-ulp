@@ -1,2 +1,49 @@
+env:
+  IDF_PATH: /home/gitpod/esp/esp-idf
+  IDF_TOOLS_PATH: /home/gitpod/.espressif
+  IDF_TARGET: esp32
+
 tasks:
-  - init: echo "Workspace started"
+  - init: |
+      # Install prerequisites
+      sudo apt update && sudo apt install -y git wget flex bison gperf python3 python3-pip python3-venv cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
+      # Create and populate esp directory
+      mkdir -p ~/esp
+      cd ~/esp
+      git clone --recursive https://github.com/espressif/esp-idf.git || { echo "Clone failed"; exit 1; }
+      cd esp-idf
+      git checkout release/v5.3 || { echo "Checkout failed"; exit 1; }
+      git submodule update --init --recursive || { echo "Submodule update failed"; exit 1; }
+      ./install.sh esp32 || { echo "Install failed"; exit 1; }
+      # Source environment after successful install
+      . ./export.sh
+      echo "source ~/esp/esp-idf/export.sh" >> ~/.bashrc
+      # Create ULP project
+      mkdir -p ~/my_ulp_project
+      cd ~/my_ulp_project
+      idf.py create-project-from-example "ulp/ulp_main" || { echo "Project creation failed"; exit 1; }
+      cd ulp_main
+      echo "CONFIG_ULP_COPROC_ENABLED=y" >> sdkconfig.defaults
+      idf.py set-target esp32
+      mkdir -p components/ulp
+      if [ ! -f "components/ulp/ulp_main.S" ]; then
+        echo '#include "soc/rtc_cntl_reg.h"' > components/ulp/ulp_main.S
+        echo '  .global entry' >> components/ulp/ulp_main.S
+        echo 'entry:' >> components/ulp/ulp_main.S
+        echo '  move r3, r0  # Example: Clear r3' >> components/ulp/ulp_main.S
+        echo '  halt' >> components/ulp/ulp_main.S
+      fi
+      echo 'set(ULP_APP_NAME ulp_${PROJECT_NAME})' >> CMakeLists.txt
+      echo 'set(ULP_S_SOURCES "components/ulp/ulp_main.S")' >> CMakeLists.txt
+      echo 'set(ULP_EXP_DEP_NAMES "ulp")' >> CMakeLists.txt
+      echo 'include($ENV{IDF_PATH}/tools/cmake/ulp.cmake)' >> CMakeLists.txt
+      echo 'ulp_embed_binary(${ULP_APP_NAME} "${ULP_S_SOURCES}" "${ULP_EXP_DEP_NAMES}")' >> CMakeLists.txt
+    command: |
+      cd ~/my_ulp_project/ulp_main
+      idf.py build
+      code .
+
+vscode:
+  extensions:
+    - espressif.espressif-idf
+    - ms-vscode.cpptools
